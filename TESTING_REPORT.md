@@ -5,6 +5,7 @@ All automated backend, frontend, production build, and live end-to-end verificat
 
 - **Backend Automated Tests (`cd server && npm test`):** **6 test files passed, 24 tests passed**
 - **Frontend Automated Tests (`cd client && npm test`):** **1 test file passed, 4 tests passed**
+- **Total Automated Tests:** **28 tests passed across 7 test files**
 - **Frontend Production Build (`cd client && npm run build`):** **Passed** (`1738` modules transformed into `client/dist/` in `9.51s`)
 - **Live E2E HTTP + MongoDB Check:** **Passed** (`citizen` → `admin` → `maintenance` → `admin` → `resolved` + 3-way notifications + image serving + fraud rejection)
 

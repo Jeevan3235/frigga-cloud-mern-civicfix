@@ -98,17 +98,18 @@ Open app: `http://localhost:5173`
 
 ## 6. Run Tests & Production Build
 ```powershell
-# Backend API, DB & Security Tests (16 tests)
+# Backend API, DB & Security Tests (24 tests across 6 files)
 cd server
 npm test
 
-# Frontend Component & Form Tests (4 tests)
+# Frontend Component & Form Tests (4 tests across 1 file)
 cd ../client
 npm test
 
 # Frontend Production Build
 npm run build
 ```
+*(Total automated suite: **28 tests across 7 test files**.)*
 
 ---
 

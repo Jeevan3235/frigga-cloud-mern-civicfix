@@ -106,14 +106,15 @@ npm run dev
 
 ## 13. Testing Instructions
 ```powershell
-# Backend API & DB tests (16 tests across 5 files)
+# Backend API, DB & Security tests (24 tests across 6 files)
 cd server
 npm test
 
-# Frontend component & form tests (4 tests)
+# Frontend component & form tests (4 tests across 1 file)
 cd ../client
 npm test
 ```
+*(Verified total: **28 tests passed across 7 test files**, plus a passing Vite production build.)*
 
 ## 14. Deployment Guide (Vercel + Render + MongoDB Atlas + Cloudinary)
 See [PROJECT_SETUP.md](PROJECT_SETUP.md) for full step-by-step instructions. Deployment configurations are included in [`render.yaml`](render.yaml) and [`client/vercel.json`](client/vercel.json).
@@ -143,7 +144,13 @@ Genuine screenshots captured from the running application are stored in [`screen
 | Maintenance | Progress Update Form | [`11-maintenance-progress-update.png`](screenshots/11-maintenance-progress-update.png) |
 | Maintenance | Completion Before/After Upload | [`12-maintenance-before-after-upload.png`](screenshots/12-maintenance-before-after-upload.png) |
 
-Code0 prompts and verification instructions are documented in [`CODE0_USAGE.md`](CODE0_USAGE.md).
+### Code0 AI Development Experience
+During development and verification, the **Code0 VS Code Extension** was used manually inside Visual Studio Code across three focused review activities:
+1. **Architecture and database schema review** (state transitions, MongoDB indexing, and cross-city duplicate reference validation).
+2. **React map and image upload review** (OpenStreetMap/GPS fallback behavior, object URL cleanup, and client-side file validation).
+3. **Backend security and testing review** (JWT secret validation and `HS256` pinning, CSRF/Origin checks, production seed safeguards, IDOR/cross-city authorization, and upload security test coverage).
+
+Every Code0 suggestion was independently verified against the source code and automated test suite before deciding whether to apply changes, relevant security and validation fixes were implemented, and all outcomes are documented in [`CODE0_USAGE.md`](CODE0_USAGE.md).
 
 ## 16. Known Limitations & Future Enhancements
 - **Known Limitations:** In-app notifications only (no SMTP email sender); admin jurisdiction operates at city granularity; local disk upload fallback is strictly non-production.
