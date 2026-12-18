@@ -2,20 +2,23 @@
 
 ## 1. Authentication & Session Protection
 - Passwords are hashed using `bcryptjs` (salt factor 12) and `passwordHash` is excluded from default Mongoose queries (`select: false`).
+- `getJwtSecret()` rejects missing, short (`< 32` chars), and known placeholder/test secrets outside `NODE_ENV=test`, and fails fast during server startup (`server.js`).
+- JWT signing and verification explicitly pin `HS256` (`algorithm: 'HS256'` / `algorithms: ['HS256']`), blocking `alg: none` and algorithm-confusion tokens.
 - JWT tokens are issued inside **HttpOnly** cookies (`SameSite=Lax` in development, `SameSite=None; Secure=true` in production HTTPS).
-- State-changing requests authenticated by cookies pass through `csrfOriginCheck`, verifying `Origin`/`Referer` against `CLIENT_URL`.
+- State-changing requests authenticated by cookies (without an `Authorization: Bearer` header) pass through `csrfOriginCheck`, verifying `Origin`/`Referer` against `CLIENT_URL` and rejecting requests missing both headers in non-test/strict mode (`403`).
 - Public registration strictly enforces `role: 'CITIZEN'` and rejects unexpected fields via Zod `.strict()`.
+- `seed.js` refuses to run in `NODE_ENV=production` unless `ALLOW_PRODUCTION_SEED=true` and an explicit strong non-default `SEED_DEMO_PASSWORD` are provided.
 
 ## 2. Authorization & Jurisdiction Isolation
 - Every protected route requires `protect` + `authorizeRoles(...)`.
 - Citizens can only view or modify complaints where `complaint.citizenId` matches their user ID.
-- Administrators are restricted to their configured `city` jurisdiction via `assertAdminJurisdiction`.
+- Administrators are restricted to their configured `city` jurisdiction via `assertAdminJurisdiction` (including `duplicateOf` complaint references), and privileged staff (`ADMIN`/`MAINTENANCE`) are blocked from altering their `city`/`state` jurisdiction via `PATCH /api/users/profile`.
 - Maintenance members can only access and update assignments belonging to their own `teamId`, and citizen `email`/`phone` are stripped from maintenance views.
 - State transitions are enforced by `ALLOWED_STATUS_TRANSITIONS` on the server; only Administrators can move `AWAITING_VERIFICATION` → `RESOLVED`.
 
 ## 3. Input Validation & API Hardening
 - All request payloads are validated with Zod `.strict()` schemas to prevent mass assignment and unexpected properties.
-- `helmet()` security headers, strict `cors` allowlist, `express-mongo-sanitize` (NoSQL injection protection), `express.json({ limit: '1mb' })`, and `express-rate-limit` (including strict `/api/auth/login` and `/api/auth/register` limits) are active.
+- `helmet()` security headers, strict `cors` allowlist (returning `403 Forbidden` via `AppError` on untrusted origins), `express-mongo-sanitize` (NoSQL injection protection), `express.json({ limit: '1mb' })`, and `express-rate-limit` (including strict `/api/auth/login` and `/api/auth/register` limits) are active.
 - Stack traces are suppressed in `NODE_ENV=production`.
 
 ## 4. File Upload Security & Image Authenticity Forensics

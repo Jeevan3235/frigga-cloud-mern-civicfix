@@ -174,4 +174,72 @@ describe('Maintenance Team Workflow API', () => {
     expect(reuseRes.status).toBe(400);
     expect(reuseRes.body.message).toMatch(/identical or visually identical/i);
   });
+
+  it('blocks maintenance IDOR across view, status update, progress update, completion upload, and assignment listing', async () => {
+    const citizen = await createUserWithRole({ email: 'cit.idor@example.com', role: ROLES.CITIZEN });
+    const admin = await createUserWithRole({ email: 'adm.idor@example.com', role: ROLES.ADMIN });
+    const teamOwner = await createUserWithRole({ email: 'team.owner@example.com', role: ROLES.MAINTENANCE });
+    const teamOther = await createUserWithRole({ email: 'team.other@example.com', role: ROLES.MAINTENANCE });
+
+    const complaint = await Complaint.create({
+      complaintId: 'CFX-2026-IDOR1',
+      citizenId: citizen._id,
+      title: 'Damaged median railing',
+      description: 'Steel railing bent onto carriageway.',
+      category: 'Damaged Public Infrastructure',
+      beforeImage: { url: 'https://example.com/idor.jpg', publicId: 'idor' },
+      area: 'Indiranagar',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      status: COMPLAINT_STATUSES.IN_PROGRESS,
+      assignedTeamId: teamOwner._id
+    });
+
+    const assignment = await Assignment.create({
+      complaintId: complaint._id,
+      teamId: teamOwner._id,
+      assignedBy: admin._id,
+      priority: 'HIGH',
+      status: 'IN_PROGRESS'
+    });
+    complaint.currentAssignmentId = assignment._id;
+    await complaint.save();
+
+    const otherAgent = await loginAgent(teamOther.email);
+
+    // Other team cannot see owner's assignment in list
+    const listRes = await otherAgent.get('/api/maintenance/assignments');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.assignments).toHaveLength(0);
+
+    // Other team cannot view assigned complaint details (IDOR)
+    const detailRes = await otherAgent.get(`/api/complaints/${complaint._id}`);
+    expect(detailRes.status).toBe(403);
+
+    // Other team cannot update assignment status (IDOR)
+    const statusRes = await otherAgent
+      .patch(`/api/maintenance/assignments/${assignment._id}/status`)
+      .send({ status: 'IN_PROGRESS', progressDescription: 'Unauthorized hijack' });
+    expect(statusRes.status).toBe(403);
+
+    // Other team cannot submit progress work update (IDOR)
+    const progressRes = await otherAgent
+      .post('/api/maintenance/work-updates')
+      .field('assignmentId', assignment._id.toString())
+      .field('updateType', 'PROGRESS')
+      .field('progressDescription', 'Unauthorized progress update attempt.');
+    expect(progressRes.status).toBe(403);
+
+    // Other team cannot submit completion work update (IDOR)
+    const completionRes = await otherAgent
+      .post('/api/maintenance/work-updates')
+      .field('assignmentId', assignment._id.toString())
+      .field('updateType', 'COMPLETION')
+      .field('completionNotes', 'Unauthorized completion attempt.')
+      .attach('afterImage', VALID_JPEG_BUFFER, {
+        filename: 'after.jpg',
+        contentType: 'image/jpeg'
+      });
+    expect(completionRes.status).toBe(403);
+  });
 });

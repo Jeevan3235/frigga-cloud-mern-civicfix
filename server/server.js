@@ -2,11 +2,14 @@ import 'dotenv/config';
 import app from './app.js';
 import { connectDB } from './config/db.js';
 import { configureCloudinary } from './config/cloudinary.js';
+import { getJwtSecret } from './middleware/auth.js';
 
 const PORT = process.env.PORT || 5000;
 
 async function startServer() {
   try {
+    // Fail fast on startup if JWT_SECRET is missing, weak, or left as placeholder
+    getJwtSecret();
     await connectDB();
     console.log('Connected to MongoDB');
 

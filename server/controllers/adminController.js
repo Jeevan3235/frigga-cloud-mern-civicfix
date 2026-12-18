@@ -120,6 +120,7 @@ export async function reviewComplaint(req, res, next) {
         if (!original) {
           return next(new AppError('Referenced original complaint was not found.', 404));
         }
+        assertAdminJurisdiction(req.user, original.city);
         complaint.duplicateOf = duplicateOf;
       }
       complaint.status = COMPLAINT_STATUSES.DUPLICATE_REVIEW;

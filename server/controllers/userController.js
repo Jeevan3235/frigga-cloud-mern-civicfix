@@ -1,5 +1,7 @@
 import User from '../models/User.js';
+import { ROLES } from '../utils/constants.js';
 import { AppError } from '../utils/AppError.js';
+import { isSameCity } from '../utils/jurisdiction.js';
 import { logActivity } from '../services/auditService.js';
 
 export async function getProfile(req, res) {
@@ -11,7 +13,30 @@ export async function getProfile(req, res) {
 
 export async function updateProfile(req, res, next) {
   try {
-    const allowedFields = ['name', 'phone', 'area', 'city', 'state', 'specialization'];
+    // Prevent privileged staff (ADMIN / MAINTENANCE) from changing their jurisdiction city/state
+    if (req.user.role !== ROLES.CITIZEN) {
+      if (req.body.city !== undefined && !isSameCity(req.body.city, req.user.city)) {
+        return next(
+          new AppError(
+            'Administrators and maintenance staff cannot change their jurisdiction city via profile settings.',
+            403
+          )
+        );
+      }
+      if (req.body.state !== undefined && !isSameCity(req.body.state, req.user.state)) {
+        return next(
+          new AppError(
+            'Administrators and maintenance staff cannot change their jurisdiction state via profile settings.',
+            403
+          )
+        );
+      }
+    }
+
+    const allowedFields =
+      req.user.role === ROLES.CITIZEN
+        ? ['name', 'phone', 'area', 'city', 'state', 'specialization']
+        : ['name', 'phone', 'area', 'specialization'];
     const updates = {};
 
     for (const field of allowedFields) {

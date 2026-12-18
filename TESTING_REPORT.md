@@ -3,9 +3,9 @@
 ## 1. Executive Summary
 All automated backend, frontend, production build, and live end-to-end verification checks passed after the final code edit.
 
-- **Backend Automated Tests (`cd server && npm test`):** **5 test files passed, 16 tests passed**
+- **Backend Automated Tests (`cd server && npm test`):** **6 test files passed, 24 tests passed**
 - **Frontend Automated Tests (`cd client && npm test`):** **1 test file passed, 4 tests passed**
-- **Frontend Production Build (`cd client && npm run build`):** **Passed** (`1738` modules transformed into `client/dist/`)
+- **Frontend Production Build (`cd client && npm run build`):** **Passed** (`1738` modules transformed into `client/dist/` in `9.51s`)
 - **Live E2E HTTP + MongoDB Check:** **Passed** (`citizen` → `admin` → `maintenance` → `admin` → `resolved` + 3-way notifications + image serving + fraud rejection)
 
 ---
@@ -32,11 +32,19 @@ All automated backend, frontend, production build, and live end-to-end verificat
 | `citizen.test.js` | Prevent viewing another citizen's private complaint | `403 Forbidden` | Passed (778ms) | PASS |
 | `citizen.test.js` | Withdraw eligible complaint & request reopen on `RESOLVED` | `WITHDRAWN` / `REOPEN_REQUESTED` | Passed (615ms) | PASS |
 | `citizen.test.js` | Reject AI-tagged JPEG & block duplicate active photo reuse | `400` (`AI-generated` / `Duplicate`), `sha256` saved | Passed (691ms) | PASS |
-| `admin.test.js` | Review, reject with reason, assign team, verify completion, stats | Full workflow + real DB counts | Passed (935ms) | PASS |
-| `admin.test.js` | Prevent cross-role & cross-jurisdiction admin actions | `403 Forbidden` | Passed (519ms) | PASS |
-| `maintenance.test.js` | View assignments (email masked), accept, progress, completion, 3-way notifications | `201` `AWAITING_VERIFICATION`, 403 cross-team, all 3 roles notified | Passed (1986ms) | PASS |
-| `maintenance.test.js` | Reject completion `afterImage` if identical to `beforeImage` | `400` (`identical or visually identical`) | Passed (513ms) | PASS |
-| `database.test.js` | CRUD, population, enum & unique index constraints across 6 models | All constraints enforced | Passed (539ms) | PASS |
+| `admin.test.js` | Review, reject with reason, assign team, verify completion, stats | Full workflow + real DB counts | Passed (832ms) | PASS |
+| `admin.test.js` | Prevent cross-role & cross-jurisdiction admin actions | `403 Forbidden` | Passed (498ms) | PASS |
+| `admin.test.js` | Cross-city isolation across view, `duplicateOf`, assign, verify, teams, dashboard, reports | `403` cross-city / isolated results | Passed (589ms) | PASS |
+| `maintenance.test.js` | View assignments (email masked), accept, progress, completion, 3-way notifications | `201` `AWAITING_VERIFICATION`, 403 cross-team, all 3 roles notified | Passed (1146ms) | PASS |
+| `maintenance.test.js` | Reject completion `afterImage` if identical to `beforeImage` | `400` (`identical or visually identical`) | Passed (475ms) | PASS |
+| `maintenance.test.js` | Block maintenance IDOR across view, status, progress, completion & list | `403 Forbidden` / empty list | Passed (610ms) | PASS |
+| `database.test.js` | CRUD, population, enum & unique index constraints across 6 models | All constraints enforced | Passed (629ms) | PASS |
+| `security.test.js` | Reject missing/short/placeholder `JWT_SECRET` outside test mode | Throws error (`JWT_SECRET`) | Passed | PASS |
+| `security.test.js` | Reject expired, tampered, `alg=none`, malformed JWTs & deactivated users | `401 Unauthorized` | Passed (500ms) | PASS |
+| `security.test.js` | Block default/weak production seeding in `seed.js` | Refuses unless explicit strong password | Passed | PASS |
+| `security.test.js` | Block role escalation on register/profile/admin & admin city switch | `400` / `403` (allows normal phone edit) | Passed (828ms) | PASS |
+| `security.test.js` | Block untrusted Origin/Referer & missing Origin in strict mode; allow Bearer API | `403` / `200` Bearer & safe GET | Passed | PASS |
+| `security.test.js` | Upload checks: PNG/WebP pass; missing, 0-byte, SVG XSS, >5MB, >4 files fail | `201` / `400` | Passed (579ms) | PASS |
 
 ---
 
@@ -62,6 +70,7 @@ All automated backend, frontend, production build, and live end-to-end verificat
 2. **Windows Application Control blocking native Rollup `.node` addon:** Replaced `rollup` with `@rollup/wasm-node`, enabling `vite build` and `vitest`.
 3. **Degenerate `dHash` (`0x0`) false positives on smooth images:** Added `popcountHex` variance guard (`6..58` bits) in `imageForensicsService.js` so smooth after-repair surfaces never collide.
 4. **3-Way Notification Gaps:** Added missing Admin/Maintenance alerts on work progress updates, completions, assignments, and verification decisions.
+5. **Security Audit Hardening & CORS 500 Fix:** Blocked admin `city`/`state` jurisdiction changes on `PATCH /api/users/profile`, enforced production guard in `seed.js`, pinned `HS256` and rejected placeholder `JWT_SECRET` values, enforced cross-city `duplicateOf` checks, tightened missing-Origin/Referer CSRF checks on cookie sessions, and updated CORS rejection to return `403` via `AppError` instead of `500`.
 
 ---
 

@@ -150,4 +150,150 @@ describe('Admin Review, Assignment, Jurisdiction & Verification API', () => {
       .send({ decision: 'APPROVE' });
     expect(crossJurisdiction.status).toBe(403);
   });
+
+  it('enforces strict cross-city admin isolation across view, duplicateOf, assign, verify, teams, dashboard, reports, and logs', async () => {
+    const blrCitizen = await createUserWithRole({
+      email: 'cit.blr.iso@example.com',
+      role: ROLES.CITIZEN,
+      city: 'Bengaluru'
+    });
+    const mysAdmin = await createUserWithRole({
+      email: 'adm.mys.iso@example.com',
+      role: ROLES.ADMIN,
+      city: 'Mysuru'
+    });
+    const blrTeam = await createUserWithRole({
+      email: 'team.blr.iso@example.com',
+      role: ROLES.MAINTENANCE,
+      city: 'Bengaluru'
+    });
+
+    const blrSubmitted = await Complaint.create({
+      complaintId: 'CFX-2026-ISO01',
+      citizenId: blrCitizen._id,
+      title: 'Bengaluru street water leak',
+      description: 'Water main leaking continuously.',
+      category: 'Water Leakage',
+      beforeImage: { url: 'https://example.com/iso1.jpg', publicId: 'iso1' },
+      area: 'Indiranagar',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      status: COMPLAINT_STATUSES.SUBMITTED
+    });
+
+    const blrApproved = await Complaint.create({
+      complaintId: 'CFX-2026-ISO02',
+      citizenId: blrCitizen._id,
+      title: 'Bengaluru broken streetlight',
+      description: 'Lamp dark for three nights.',
+      category: 'Broken Streetlights',
+      beforeImage: { url: 'https://example.com/iso2.jpg', publicId: 'iso2' },
+      area: 'Koramangala',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      status: COMPLAINT_STATUSES.APPROVED
+    });
+
+    const blrVerify = await Complaint.create({
+      complaintId: 'CFX-2026-ISO03',
+      citizenId: blrCitizen._id,
+      title: 'Bengaluru pothole awaiting verification',
+      description: 'Awaiting admin completion check.',
+      category: 'Road Damage and Potholes',
+      beforeImage: { url: 'https://example.com/iso3.jpg', publicId: 'iso3' },
+      area: 'Indiranagar',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      status: COMPLAINT_STATUSES.AWAITING_VERIFICATION,
+      assignedTeamId: blrTeam._id
+    });
+
+    const mysComplaint = await Complaint.create({
+      complaintId: 'CFX-2026-MYS01',
+      citizenId: blrCitizen._id,
+      title: 'Mysuru drainage blockage',
+      description: 'Drain blocked near palace road.',
+      category: 'Drainage Blockage',
+      beforeImage: { url: 'https://example.com/mys1.jpg', publicId: 'mys1' },
+      area: 'Vijayanagar',
+      city: 'Mysuru',
+      state: 'Karnataka',
+      status: COMPLAINT_STATUSES.APPROVED
+    });
+
+    const mysAgent = await loginAgent(mysAdmin.email);
+
+    // Cross-city single complaint view
+    const viewRes = await mysAgent.get(`/api/complaints/${blrSubmitted._id}`);
+    expect(viewRes.status).toBe(403);
+
+    // Cross-city duplicateOf reference inside Mysuru review
+    const dupCrossCity = await mysAgent
+      .patch(`/api/admin/complaints/${mysComplaint._id}/review`)
+      .send({
+        decision: 'DUPLICATE',
+        duplicateOf: blrSubmitted._id.toString(),
+        duplicateReason: 'Attempting cross-city duplicate link.'
+      });
+    // Note: mysComplaint is APPROVED so test on SUBMITTED Mysuru complaint
+    mysComplaint.status = COMPLAINT_STATUSES.SUBMITTED;
+    await mysComplaint.save();
+    const dupCrossCitySubmitted = await mysAgent
+      .patch(`/api/admin/complaints/${mysComplaint._id}/review`)
+      .send({
+        decision: 'DUPLICATE',
+        duplicateOf: blrSubmitted._id.toString(),
+        duplicateReason: 'Attempting cross-city duplicate link.'
+      });
+    expect(dupCrossCitySubmitted.status).toBe(403);
+    expect(dupCrossCity.status).toBe(400);
+
+    // Cross-city complaint assignment & assigning out-of-city team to Mysuru complaint
+    const assignCrossComplaint = await mysAgent
+      .post(`/api/admin/complaints/${blrApproved._id}/assign`)
+      .send({ teamId: blrTeam._id.toString(), priority: 'HIGH' });
+    expect(assignCrossComplaint.status).toBe(403);
+
+    mysComplaint.status = COMPLAINT_STATUSES.APPROVED;
+    await mysComplaint.save();
+    const assignCrossTeam = await mysAgent
+      .post(`/api/admin/complaints/${mysComplaint._id}/assign`)
+      .send({ teamId: blrTeam._id.toString(), priority: 'HIGH' });
+    expect(assignCrossTeam.status).toBe(403);
+
+    // Cross-city completion verification
+    const verifyCross = await mysAgent
+      .patch(`/api/admin/complaints/${blrVerify._id}/verify`)
+      .send({ decision: 'APPROVE' });
+    expect(verifyCross.status).toBe(403);
+
+    // Cross-city staff provisioning & toggling
+    const createCrossStaff = await mysAgent.post('/api/admin/teams').send({
+      name: 'Cross City Staff',
+      email: 'cross.staff@example.com',
+      password: 'Password123',
+      role: 'MAINTENANCE',
+      area: 'Indiranagar',
+      city: 'Bengaluru',
+      state: 'Karnataka'
+    });
+    expect(createCrossStaff.status).toBe(403);
+
+    const toggleCrossStaff = await mysAgent.patch(
+      `/api/admin/teams/${blrTeam._id}/toggle-active`
+    );
+    expect(toggleCrossStaff.status).toBe(403);
+
+    // Isolation on list, dashboard, reports, and teams
+    const [listRes, dashRes, repRes, teamsRes] = await Promise.all([
+      mysAgent.get('/api/complaints'),
+      mysAgent.get('/api/admin/dashboard'),
+      mysAgent.get('/api/admin/reports'),
+      mysAgent.get('/api/admin/teams')
+    ]);
+    expect(listRes.body.complaints.map((c) => c.city)).toEqual(['Mysuru']);
+    expect(dashRes.body.stats.totalComplaints).toBe(1);
+    expect(repRes.body.records).toHaveLength(1);
+    expect(teamsRes.body.teams).toHaveLength(0);
+  });
 });

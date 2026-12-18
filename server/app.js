@@ -14,6 +14,7 @@ import notificationRoutes from './routes/notificationRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import { csrfOriginCheck } from './middleware/auth.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { AppError } from './utils/AppError.js';
 
 const app = express();
 
@@ -40,7 +41,7 @@ app.use(
       if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ''))) {
         return callback(null, true);
       }
-      return callback(new Error('Not allowed by CORS policy'));
+      return callback(new AppError('Not allowed by CORS policy', 403));
     },
     credentials: true
   })
