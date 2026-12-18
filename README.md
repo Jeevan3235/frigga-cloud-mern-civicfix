@@ -37,6 +37,78 @@ Empowers residents across towns and cities to report civic hazards effortlessly,
 - **Testing:** Vitest, Supertest, `mongodb-memory-server`, React Testing Library.
 
 ## 9. System Architecture & Database Design
+
+### 9.1 System Architecture Overview
+CivicFix uses a **three-tier client–server architecture** with a clear separation between the browser interface, the backend API, and persistent storage:
+
+1. **Frontend (`client/`):** A React 18 single-page application (SPA) built with Vite and Tailwind CSS. It renders role-specific dashboards for **Citizens**, **Administrators**, and **Maintenance Teams**, validates form inputs with **React Hook Form + Zod**, displays interactive maps via **Leaflet + OpenStreetMap**, and communicates with the backend through a centralized **Axios** client (`withCredentials: true` for `HttpOnly` cookie sessions).
+2. **Backend (`server/`):** A modular Node.js + Express.js REST API (`routes` → `middleware` → `controllers` → `services` → `models`). Incoming requests pass through security middleware (`helmet`, `cors`, rate limiting, `express-mongo-sanitize`, CSRF origin validation), JWT authentication and role guards, Zod schema validation, and Multer + `file-type` image verification before reaching business controllers and centralized error handling.
+3. **Database (`MongoDB` via `Mongoose`):** Stores six structured collections (`Users`, `Complaints`, `Assignments`, `WorkUpdates`, `Notifications`, and `ActivityLogs`) with schema validation, references, and indexes.
+4. **External & Media Services:** **Cloudinary** stores uploaded problem, progress, and completion photographs via backend-authenticated upload streams (with an explicit local `/uploads` fallback allowed only in non-production development). **OpenStreetMap** provides map tiles through Leaflet for optional location pinning and admin complaint map views.
+
+### 9.2 Architecture Diagram
+
+```mermaid
+flowchart TB
+    Users["Users (Citizen, Admin, Maintenance Team)"] --> ReactUI["React 18 Frontend (Vite, Tailwind CSS, React Router, RHF + Zod)"]
+    ReactUI -->|"Map & Tiles"| OSM["OpenStreetMap via Leaflet"]
+    ReactUI -->|"API Calls (withCredentials)"| ApiService["Axios API Layer (client/src/services/api.js)"]
+    ApiService -->|"REST JSON & Multipart Upload"| SecurityMW["Express Security Layer (Helmet, CORS, Rate Limit, Mongo Sanitize, CSRF)"]
+    SecurityMW --> RouteMW["Route Middleware (JWT Auth, RBAC, Zod Validation, Multer + file-type)"]
+    RouteMW --> Controllers["Controllers (Auth, Complaints, Admin, Maintenance, Notifications, Users)"]
+    Controllers --> Forensics["Image Forensics Service (exifr EXIF/AI Scan, sha256 & dHash)"]
+    Forensics --> Storage["Cloudinary Storage (or Local /uploads in Dev Fallback)"]
+    Controllers --> AuditSvc["Audit & Notification Service (auditService.js)"]
+    Controllers --> Models["Mongoose Core Models (Users, Complaints, Assignments, WorkUpdates)"]
+    AuditSvc --> LogModels["Mongoose Audit Models (Notifications, ActivityLogs)"]
+    Models --> MongoDB[("MongoDB Database")]
+    LogModels --> MongoDB
+    Controllers -->|"Validated JSON / Error Handler"| ApiService
+    ApiService -->|"UI State, Toasts & Timelines"| ReactUI
+```
+
+### 9.3 Complaint Lifecycle Workflow
+Every complaint follows a server-enforced state machine (`ALLOWED_STATUS_TRANSITIONS` in `server/utils/constants.js`):
+
+1. **Citizen submits a complaint (`SUBMITTED`):** The citizen enters title, category, description, area/city/state, optional map/GPS coordinates, and uploads an original photograph (`beforeImage`). The server validates the image, generates a unique ID (`CFX-YYYY-XXXXXX`), saves the complaint, logs activity, and notifies the citizen and city administrators.
+2. **Admin reviews the complaint (`APPROVED` / `REJECTED` / `DUPLICATE_REVIEW`):** An administrator within the same city jurisdiction inspects the details, photo authenticity badge, and location. They can approve the complaint, reject it with a mandatory reason, or flag it for duplicate review.
+3. **Complaint gets assigned (`ASSIGNED`):** The administrator assigns an `APPROVED` complaint to an active maintenance team member in the same city and sets a priority (`LOW`, `MEDIUM`, `HIGH`, or `URGENT`), creating an `Assignment` record and notifying both citizen and worker.
+4. **Maintenance team performs repair (`IN_PROGRESS`):** The assigned maintenance worker accepts the work order (recording `acceptedAt`) and can post progress descriptions and optional progress photos, triggering notifications for citizen, admin, and worker.
+5. **Maintenance team uploads completion evidence (`AWAITING_VERIFICATION`):** The maintenance worker submits completion notes and a required after-work photograph (`afterImage`). The backend verifies the image is not a duplicate of the citizen's `beforeImage` and sends it for admin review. *(Maintenance workers cannot directly mark a complaint `RESOLVED`.)*
+6. **Admin verifies the work (`RESOLVED` or `REVISION_REQUIRED`):** The administrator compares the before-and-after photographs side by side. Approving marks the complaint `RESOLVED` (recording `resolvedAt` and completing the assignment); rejecting requires remarks and sets `REVISION_REQUIRED` so the maintenance team can fix and resubmit.
+7. **Withdrawals & Reopen Requests (Supported Exceptions):** Citizens can withdraw eligible early-stage complaints (`SUBMITTED`, `DUPLICATE_REVIEW`, `APPROVED` → `WITHDRAWN`) while preserving audit history, or request reopening on a `RESOLVED` complaint (`REOPEN_REQUESTED`) for admin review.
+
+### 9.4 Technology Responsibilities
+
+| Technology | Layer | Responsibility in CivicFix |
+|---|---|---|
+| **React 18 & Vite 5** | Frontend | Component-based UI, fast local bundling, and production SPA build (`client/dist`) |
+| **Tailwind CSS 3 & Lucide** | Frontend | Responsive utility styling and consistent UI icons across desktop/mobile |
+| **React Router v6** | Frontend | Client routing and role-aware route protection (`ProtectedRoute.jsx`) |
+| **React Hook Form & Zod** | Frontend | Accessible form state handling and client-side schema validation |
+| **Axios** | Frontend | HTTP client configured with `withCredentials: true` for cookie authentication |
+| **Leaflet & OpenStreetMap** | Frontend / Maps | Interactive map pin selection, optional GPS capture, and admin marker views |
+| **Node.js & Express.js** | Backend | REST API server, routing, security middleware pipeline, and centralized error handling |
+| **MongoDB & Mongoose** | Database | Persistent storage and schema/index enforcement across all 6 collections |
+| **JWT & bcryptjs** | Auth / Security | Password hashing (cost factor 12) and `HS256` token signing inside `HttpOnly` cookies |
+| **Zod (Backend)** | Validation | Strict request body/param/query validation (`.strict()` blocks unexpected fields) |
+| **Multer 2 & file-type** | File Upload | In-memory multipart parsing (5 MB max) and binary magic-byte inspection |
+| **exifr, jpeg-js & pngjs** | Image Forensics | EXIF/AI metadata scanning plus `sha256` and `dHash` duplicate-photo detection |
+| **Cloudinary** | Media Storage | Cloud image storage via backend-signed upload streams (secrets never sent to React) |
+| **Vitest, Supertest & RTL** | Testing | Automated API/DB integration tests (`mongodb-memory-server`) and React UI tests |
+
+### 9.5 Security Architecture
+CivicFix enforces security on the backend rather than relying on frontend checks:
+- **Authentication:** Passwords are hashed with `bcryptjs` (salt factor 12) and excluded from default queries (`select: false`). JWTs are pinned to `HS256`, stored in `HttpOnly` cookies (`SameSite=Lax` in dev; `SameSite=None; Secure=true` in production), and `getJwtSecret()` fails fast on startup if `JWT_SECRET` is missing, short, or a placeholder outside test mode.
+- **Role-Based Access Control (RBAC):** Every protected route uses `protect` and `authorizeRoles(...)`. Public registration strictly assigns `CITIZEN`, while `ADMIN` and `MAINTENANCE` accounts can only be provisioned by an administrator (or non-production seed script).
+- **Cookie & CSRF Protection:** State-changing requests (`POST`, `PATCH`, `DELETE`) authenticated via browser cookies pass through `csrfOriginCheck`, which checks `Origin` and `Referer` against `CLIENT_URL` and rejects missing headers outside test mode (while exempting explicit `Authorization: Bearer` requests).
+- **CORS & Security Headers:** `helmet()` sets HTTP security headers, and `cors` enforces a strict origin allowlist (`CLIENT_URL`), returning `403` for untrusted origins.
+- **Rate Limiting & Payload Protection:** `express-rate-limit` throttles general `/api` traffic (`300` req / 15 min) with a stricter limiter on `/api/auth/register` and `/api/auth/login` (`20` req / 15 min). `express-mongo-sanitize` mitigates NoSQL injection, and JSON payloads are capped at `1mb`.
+- **Input Validation:** Backend Zod `.strict()` schemas validate request fields, coordinates, enums, and MongoDB ObjectIds, rejecting mass-assignment attempts.
+- **Secure Image Uploads:** Multer stores uploads in memory (5 MB limit, max 5 files), `file-type` verifies actual JPEG/PNG/WebP magic bytes, and `imageForensicsService` blocks explicit AI-generator metadata tags and reused duplicate photos.
+- **Jurisdiction & Privacy Restrictions:** Administrators can only access complaints, teams, reports, `duplicateOf` links, and activity logs within their assigned `city`, and cannot alter their own `city`/`state` via profile updates. Citizens can only view their own complaints, and maintenance teams only see assigned work orders with citizen `email` and `phone` masked.
+
+### 9.6 Technical Documentation & Collections
 See detailed technical docs:
 - [Project Setup Guide](PROJECT_SETUP.md)
 - [Testing Report](TESTING_REPORT.md)
